@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Event Countdown Timer</title>
+  <link rel="icon" href="data:,">
+  <meta name="description" content="Set a date and watch the countdown unfold in real time.">
+  <link rel="stylesheet" href="refined.css">
+</head>
+<body class="theme-light font-sans">
+  <header class="top-controls" aria-label="Timer controls">
+    <button type="button" class="control-link" id="fullscreenBtn" aria-label="Toggle fullscreen">Fullscreen</button>
+    <button type="button" class="control-link" id="settingsBtn" aria-controls="settingsDrawer" aria-expanded="false">Customize</button>
+  </header>
+
+  <main class="timer-page">
+    <div class="timer-stage">
+      <h1 class="event-heading" id="displayEventName">Event Countdown</h1>
+      <p class="event-target" id="displayTargetDate">No date set yet</p>
+
+      <div class="countdown-grid" id="countdownGrid" role="timer" aria-live="off">
+        <div class="unit">
+          <span class="unit-value" id="days">00</span>
+          <span class="unit-label">Days</span>
+        </div>
+        <div class="unit">
+          <span class="unit-value" id="hours">00</span>
+          <span class="unit-label">Hours</span>
+        </div>
+        <div class="unit">
+          <span class="unit-value" id="minutes">00</span>
+          <span class="unit-label">Minutes</span>
+        </div>
+        <div class="unit">
+          <span class="unit-value" id="seconds">00</span>
+          <span class="unit-label">Seconds</span>
+        </div>
+      </div>
+
+      <p class="complete-message" id="completeMessage" hidden>This event has started.</p>
+
+      <div class="stage-actions">
+        <button type="button" class="setup-trigger" id="setupTrigger">Set event date</button>
+      </div>
+    </div>
+  </main>
+
+  <div class="drawer-backdrop" id="drawerBackdrop" hidden></div>
+
+  <aside class="settings-drawer" id="settingsDrawer" aria-labelledby="drawerTitle" aria-hidden="true">
+    <div class="drawer-header">
+      <h2 id="drawerTitle" class="drawer-title">Customize Timer</h2>
+      <button type="button" class="close-btn" id="closeDrawerBtn" aria-label="Close settings">Close</button>
+    </div>
+
+    <form class="drawer-form" id="timerForm" novalidate>
+      <div class="field">
+        <label for="eventName">Event name</label>
+        <input type="text" id="eventName" placeholder="e.g. Launch day" autocomplete="off">
+      </div>
+
+      <div class="field">
+        <label for="eventDateTime">Date and time</label>
+        <input type="datetime-local" id="eventDateTime">
+      </div>
+
+      <p class="form-error" id="formError" role="alert" hidden></p>
+
+      <div class="field">
+        <label for="themeSelector">Theme</label>
+        <select id="themeSelector">
+          <option value="theme-light">Light</option>
+          <option value="theme-dark">Dark</option>
+          <option value="theme-sand">Warm sand</option>
+          <option value="theme-forest">Forest</option>
+          <option value="theme-slate">Slate</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="fontSelector">Typeface</label>
+        <select id="fontSelector">
+          <option value="font-sans">Sans</option>
+          <option value="font-serif">Serif</option>
+          <option value="font-mono">Monospace</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="accentColor">Accent color</label>
+        <input type="color" id="accentColor" value="#18181b">
+      </div>
+
+      <div class="drawer-actions">
+        <button type="submit" class="primary-btn">Start countdown</button>
+        <button type="button" class="reset-btn" id="clearTimerBtn">Clear</button>
+      </div>
+    </form>
+  </aside>
+
+  <footer class="site-footer">
+    <a href="https://www.arycodes.com/" class="footer-brand" rel="noopener noreferrer">AryCodes</a>
+  </footer>
+
+  <script>
+    const STORAGE_KEY = "event_countdown_settings_v2";
+    const THEMES = {
+      "theme-light": { accent: "#18181b" },
+      "theme-dark": { accent: "#fafafa" },
+      "theme-sand": { accent: "#78350f" },
+      "theme-forest": { accent: "#14532d" },
+      "theme-slate": { accent: "#0f172a" }
+    };
+
+    const settingsBtn = document.getElementById("settingsBtn");
+    const setupTrigger = document.getElementById("setupTrigger");
+    const closeDrawerBtn = document.getElementById("closeDrawerBtn");
+    const drawerBackdrop = document.getElementById("drawerBackdrop");
+    const settingsDrawer = document.getElementById("settingsDrawer");
+    const fullscreenBtn = document.getElementById("fullscreenBtn");
+
+    const timerForm = document.getElementById("timerForm");
+    const eventNameInput = document.getElementById("eventName");
+    const eventDateInput = document.getElementById("eventDateTime");
+    const themeSelector = document.getElementById("themeSelector");
+    const fontSelector = document.getElementById("fontSelector");
+    const accentColorInput = document.getElementById("accentColor");
+    const clearTimerBtn = document.getElementById("clearTimerBtn");
+    const formError = document.getElementById("formError");
+
+    const displayEventName = document.getElementById("displayEventName");
+    const displayTargetDate = document.getElementById("displayTargetDate");
+    const completeMessage = document.getElementById("completeMessage");
+    const daysEl = document.getElementById("days");
+    const hoursEl = document.getElementById("hours");
+    const minutesEl = document.getElementById("minutes");
+    const secondsEl = document.getElementById("seconds");
+
+    let targetTimestamp = null;
+    let timerInterval = null;
+    let state = {
+      name: "",
+      dateTime: "",
+      theme: "theme-light",
+      font: "font-sans",
+      accent: ""
+    };
+
+    function openDrawer() {
+      settingsDrawer.classList.add("is-open");
+      settingsDrawer.setAttribute("aria-hidden", "false");
+      drawerBackdrop.hidden = false;
+      settingsBtn.setAttribute("aria-expanded", "true");
+      eventNameInput.focus();
+    }
+
+    function closeDrawer() {
+      settingsDrawer.classList.remove("is-open");
+      settingsDrawer.setAttribute("aria-hidden", "true");
+      drawerBackdrop.hidden = true;
+      settingsBtn.setAttribute("aria-expanded", "false");
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch (err) {
+        // Storage unavailable
+      }
+    }
+
+    function applyAppearance() {
+      document.body.classList.remove(
+        "theme-light",
+        "theme-dark",
+        "theme-sand",
+        "theme-forest",
+        "theme-slate",
+        "font-sans",
+        "font-serif",
+        "font-mono"
+      );
+      document.body.classList.add(state.theme, state.font);
+
+      if (state.accent) {
+        document.documentElement.style.setProperty("--accent", state.accent);
+        accentColorInput.value = state.accent;
+      } else {
+        const defaultAccent = (THEMES[state.theme] || THEMES["theme-light"]).accent;
+        document.documentElement.style.setProperty("--accent", defaultAccent);
+        accentColorInput.value = defaultAccent;
+      }
+    }
+
+    function pad(num) {
+      return String(Math.max(0, num)).padStart(2, "0");
+    }
+
+    function updateReadout() {
+      if (!targetTimestamp) {
+        daysEl.textContent = "00";
+        hoursEl.textContent = "00";
+        minutesEl.textContent = "00";
+        secondsEl.textContent = "00";
+        completeMessage.hidden = true;
+        return;
+      }
+
+      const distance = targetTimestamp - Date.now();
+      if (distance <= 0) {
+        daysEl.textContent = "00";
+        hoursEl.textContent = "00";
+        minutesEl.textContent = "00";
+        secondsEl.textContent = "00";
+        completeMessage.hidden = false;
+        if (timerInterval) {
+          clearInterval(timerInterval);
+          timerInterval = null;
+        }
+        return;
+      }
+
+      completeMessage.hidden = true;
+      const days = Math.floor(distance / (1000 * 60 * 60 * 24));
+      const hours = Math.floor((distance / (1000 * 60 * 60)) % 24);
+      const minutes = Math.floor((distance / (1000 * 60)) % 60);
+      const seconds = Math.floor((distance / 1000) % 60);
+
+      daysEl.textContent = pad(days);
+      hoursEl.textContent = pad(hours);
+      minutesEl.textContent = pad(minutes);
+      secondsEl.textContent = pad(seconds);
+    }
+
+    function startTimerFromState() {
+      if (timerInterval) {
+        clearInterval(timerInterval);
+        timerInterval = null;
+      }
+
+      if (!state.dateTime) {
+        targetTimestamp = null;
+        displayEventName.textContent = state.name || "Event Countdown";
+        displayTargetDate.textContent = "No date set yet";
+        setupTrigger.textContent = "Set event date";
+        updateReadout();
+        return;
+      }
+
+      const parsed = new Date(state.dateTime).getTime();
+      if (Number.isNaN(parsed)) {
+        targetTimestamp = null;
+        displayTargetDate.textContent = "No date set yet";
+        updateReadout();
+        return;
+      }
+
+      targetTimestamp = parsed;
+      displayEventName.textContent = state.name || "Countdown";
+      displayTargetDate.textContent = new Date(parsed).toLocaleString([], {
+        weekday: "long",
+        year: "numeric",
+        month: "long",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit"
+      });
+      setupTrigger.textContent = "Edit event";
+      updateReadout();
+      timerInterval = setInterval(updateReadout, 1000);
+    }
+
+    function showFormError(msg) {
+      formError.textContent = msg;
+      formError.hidden = !msg;
+    }
+
+    settingsBtn.addEventListener("click", () => {
+      if (settingsDrawer.classList.contains("is-open")) {
+        closeDrawer();
+      } else {
+        openDrawer();
+      }
+    });
+
+    setupTrigger.addEventListener("click", openDrawer);
+    closeDrawerBtn.addEventListener("click", closeDrawer);
+    drawerBackdrop.addEventListener("click", closeDrawer);
+
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && settingsDrawer.classList.contains("is-open")) {
+        closeDrawer();
+      }
+    });
+
+    fullscreenBtn.addEventListener("click", async () => {
+      try {
+        if (!document.fullscreenElement) {
+          await document.documentElement.requestFullscreen();
+        } else {
+          await document.exitFullscreen();
+        }
+      } catch (err) {
+        document.body.classList.toggle("is-expanded");
+      }
+    });
+
+    document.addEventListener("fullscreenchange", () => {
+      fullscreenBtn.textContent = document.fullscreenElement ? "Exit fullscreen" : "Fullscreen";
+    });
+
+    themeSelector.addEventListener("change", () => {
+      state.theme = themeSelector.value;
+      state.accent = "";
+      applyAppearance();
+      saveState();
+    });
+
+    fontSelector.addEventListener("change", () => {
+      state.font = fontSelector.value;
+      applyAppearance();
+      saveState();
+    });
+
+    accentColorInput.addEventListener("input", () => {
+      state.accent = accentColorInput.value;
+      document.documentElement.style.setProperty("--accent", state.accent);
+      saveState();
+    });
+
+    timerForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const name = eventNameInput.value.trim();
+      const dt = eventDateInput.value;
+
+      if (!name) {
+        showFormError("Enter a name for your event.");
+        return;
+      }
+      if (!dt || Number.isNaN(new Date(dt).getTime())) {
+        showFormError("Choose a valid date and time.");
+        return;
+      }
+
+      showFormError("");
+      state.name = name;
+      state.dateTime = dt;
+      saveState();
+      startTimerFromState();
+      closeDrawer();
+    });
+
+    clearTimerBtn.addEventListener("click", () => {
+      showFormError("");
+      state.name = "";
+      state.dateTime = "";
+      eventNameInput.value = "";
+      eventDateInput.value = "";
+      saveState();
+      startTimerFromState();
+      closeDrawer();
+    });
+
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        state = { ...state, ...parsed };
+      }
+    } catch (err) {
+      // Ignore storage errors
+    }
+
+    themeSelector.value = state.theme;
+    fontSelector.value = state.font;
+    eventNameInput.value = state.name;
+    eventDateInput.value = state.dateTime;
+    applyAppearance();
+    startTimerFromState();
+  </script>
+</body>
+</html>
